@@ -228,6 +228,7 @@ import { getInitializationStatus } from '../lsp/manager.js'
 import { isToolFromMcpServer } from '../mcp/utils.js'
 import { withStreamingVCR, withVCR } from '../vcr.js'
 import { CLIENT_REQUEST_ID_HEADER, getAnthropicClient } from './client.js'
+import { withSubagentRequestSlot } from './subagentRequestLimiter.js'
 import {
   API_ERROR_MESSAGE_PREFIX,
   CUSTOM_OFF_SWITCH_MESSAGE,
@@ -739,13 +740,8 @@ export async function queryModelWithoutStreaming({
   // logAPISuccessAndDuration gets called (which happens after all yields)
   let assistantMessage: AssistantMessage | undefined
   for await (const message of withStreamingVCR(messages, async function* () {
-    yield* queryModel(
-      messages,
-      systemPrompt,
-      thinkingConfig,
-      tools,
-      signal,
-      options,
+    yield* withSubagentRequestSlot(options.querySource, signal, () =>
+      queryModel(messages, systemPrompt, thinkingConfig, tools, signal, options),
     )
   })) {
     if (message.type === 'assistant') {
@@ -782,13 +778,8 @@ export async function* queryModelWithStreaming({
   void
 > {
   return yield* withStreamingVCR(messages, async function* () {
-    yield* queryModel(
-      messages,
-      systemPrompt,
-      thinkingConfig,
-      tools,
-      signal,
-      options,
+    yield* withSubagentRequestSlot(options.querySource, signal, () =>
+      queryModel(messages, systemPrompt, thinkingConfig, tools, signal, options),
     )
   })
 }
