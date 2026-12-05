@@ -360,6 +360,31 @@ describe('getAgentModel provider-aware fallback', () => {
       expect(result).toBe('deepseek/deepseek-v4-flash:nitro')
     })
 
+    test('an agent definition pinned to a concrete model keeps it over CLAUDE_CODE_SUBAGENT_MODEL', async () => {
+      mockProvider('openai')
+      process.env.CLAUDE_CODE_SUBAGENT_MODEL = 'qwen4-35b-a3b[512k]'
+
+      const { getAgentModel } = await importAgentModule()
+
+      expect(
+        getAgentModel('olmicro-2.7b', 'qwen4-35b-a3b', undefined, 'default'),
+      ).toBe('olmicro-2.7b')
+    })
+
+    test.each([undefined, 'inherit'])(
+      'CLAUDE_CODE_SUBAGENT_MODEL still applies to agent model %p',
+      async agentModel => {
+        mockProvider('openai')
+        process.env.CLAUDE_CODE_SUBAGENT_MODEL = 'qwen4-35b-a3b[512k]'
+
+        const { getAgentModel } = await importAgentModule()
+
+        expect(
+          getAgentModel(agentModel, 'qwen4-35b-a3b', undefined, 'default'),
+        ).toBe('qwen4-35b-a3b[512k]')
+      },
+    )
+
     test('rejects tool-specified custom model IDs outside availableModels', async () => {
       mockProvider('openai')
       setAvailableModelsForTest(['gpt-4o'])

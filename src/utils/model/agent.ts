@@ -2,7 +2,7 @@ import type { SettingsJson } from '../settings/types.js'
 import { getInitialSettings } from '../settings/settings.js'
 import type { PermissionMode } from '../permissions/PermissionMode.js'
 import { capitalize } from '../stringUtils.js'
-import { MODEL_ALIASES } from './aliases.js'
+import { isModelAlias, MODEL_ALIASES } from './aliases.js'
 import { applyBedrockRegionPrefix, getBedrockRegionPrefix } from './bedrock.js'
 import { isModelAllowed } from './modelAllowlist.js'
 import {
@@ -43,8 +43,9 @@ export function getAgentModel(
   toolSpecifiedModel?: string,
   permissionMode?: PermissionMode,
 ): string {
-  if (process.env.CLAUDE_CODE_SUBAGENT_MODEL) {
-    return parseUserSpecifiedModel(process.env.CLAUDE_CODE_SUBAGENT_MODEL)
+  const subagentModelOverride = process.env.CLAUDE_CODE_SUBAGENT_MODEL
+  if (subagentModelOverride && !isPinnedAgentModel(agentModel)) {
+    return parseUserSpecifiedModel(subagentModelOverride)
   }
 
   // Extract Bedrock region prefix from parent model to inherit for subagents.
@@ -129,6 +130,14 @@ export function getAgentModel(
   }
   const model = parseUserSpecifiedModel(agentModelWithExp)
   return applyParentRegionPrefix(model, agentModelWithExp)
+}
+
+function isPinnedAgentModel(agentModel: string | undefined): boolean {
+  return (
+    agentModel !== undefined &&
+    agentModel !== 'inherit' &&
+    !isModelAlias(agentModel)
+  )
 }
 
 /**
