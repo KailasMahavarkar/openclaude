@@ -109,6 +109,51 @@ describe('OpenClaude paths', () => {
     }
   })
 
+  test('migration runs once: legacy data added after it completes is not copied', async () => {
+    await acquireEnvMutex()
+    const tempHome = mkdtempSync(join(tmpdir(), 'openclaude-paths-test-'))
+    try {
+      mkdirSync(join(tempHome, '.claude'), { recursive: true })
+      writeFileSync(join(tempHome, '.claude', 'settings.json'), '{}')
+      const { migrateLegacyClaudeConfigHome } = await importFreshEnvUtils()
+      expect(migrateLegacyClaudeConfigHome({ homeDir: tempHome })).toBe(true)
+
+      writeFileSync(join(tempHome, '.claude', 'later.json'), '{}')
+      expect(migrateLegacyClaudeConfigHome({ homeDir: tempHome })).toBe(true)
+
+      expect(existsSync(join(tempHome, '.openclaude', 'later.json'))).toBe(false)
+    } finally {
+      rmSync(tempHome, { recursive: true, force: true })
+    }
+  })
+
+  test.each(['projects', 'jobs'])(
+    'migration does not copy per-session %s data',
+    async sessionDir => {
+      await acquireEnvMutex()
+      const tempHome = mkdtempSync(join(tmpdir(), 'openclaude-paths-test-'))
+      try {
+        mkdirSync(join(tempHome, '.claude', sessionDir, 'session'), {
+          recursive: true,
+        })
+        writeFileSync(
+          join(tempHome, '.claude', sessionDir, 'session', 'data.jsonl'),
+          '{}',
+        )
+        writeFileSync(join(tempHome, '.claude', 'settings.json'), '{}')
+        const { migrateLegacyClaudeConfigHome } = await importFreshEnvUtils()
+
+        expect(migrateLegacyClaudeConfigHome({ homeDir: tempHome })).toBe(true)
+        expect(existsSync(join(tempHome, '.openclaude', sessionDir))).toBe(false)
+        expect(existsSync(join(tempHome, '.openclaude', 'settings.json'))).toBe(
+          true,
+        )
+      } finally {
+        rmSync(tempHome, { recursive: true, force: true })
+      }
+    },
+  )
+
   test('migration preserves existing .openclaude data while copying missing legacy data', async () => {
     await acquireEnvMutex()
     const tempHome = mkdtempSync(join(tmpdir(), 'openclaude-paths-test-'))

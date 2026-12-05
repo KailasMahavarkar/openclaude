@@ -7,12 +7,15 @@ import {
   readdirSync,
   statSync,
   symlinkSync,
+  writeFileSync,
 } from 'fs'
 import { homedir } from 'os'
 import { dirname, join } from 'path'
 
 const LEGACY_GLOBAL_CONFIG_FILE_RE =
   /^\.claude(?:-(?:custom|local|staging)-oauth)?\.json$/
+const LEGACY_MIGRATION_MARKER_FILE = '.claude-migration-complete'
+const UNMIGRATED_LEGACY_DIRS = new Set(['projects', 'jobs'])
 
 function getErrnoCode(error: unknown): string | undefined {
   if (
@@ -58,17 +61,21 @@ function getSymlinkType(source: string): 'dir' | 'file' | 'junction' {
   }
 }
 
+function ensureMigrationDirectorySync(source: string, destination: string): void {
+  if (!pathExists(destination)) {
+    // Match fsOperations' recursive mkdir behavior while keeping this module
+    // independent from the config-home resolver it backs.
+    mkdirSync(destination, { recursive: true })
+  } else if (!lstatSync(destination).isDirectory()) {
+    throw new Error(`Cannot migrate ${source}: ${destination} is not a directory`)
+  }
+}
+
 function copyMissingPathSync(source: string, destination: string): void {
   const sourceStats = lstatSync(source)
 
   if (sourceStats.isDirectory()) {
-    if (!pathExists(destination)) {
-      // Match fsOperations' recursive mkdir behavior while keeping this module
-      // independent from the config-home resolver it backs.
-      mkdirSync(destination, { recursive: true })
-    } else if (!lstatSync(destination).isDirectory()) {
-      throw new Error(`Cannot migrate ${source}: ${destination} is not a directory`)
-    }
+    ensureMigrationDirectorySync(source, destination)
 
     for (const entry of readdirSync(source)) {
       copyMissingPathSync(join(source, entry), join(destination, entry))
@@ -116,8 +123,13 @@ export function migrateLegacyClaudeConfigHome(options?: {
   const homeDir = options?.homeDir ?? homedir()
   const openClaudeDir = join(homeDir, '.openclaude')
   const legacyClaudeDir = join(homeDir, '.claude')
+  const markerPath = join(openClaudeDir, LEGACY_MIGRATION_MARKER_FILE)
 
   try {
+    if (pathIsDirectory(openClaudeDir) && pathExists(markerPath)) {
+      return true
+    }
+
     const legacyDirExists = pathIsDirectory(legacyClaudeDir)
     const legacyGlobalConfigFiles = getLegacyGlobalConfigFiles(homeDir)
 
@@ -125,8 +137,16 @@ export function migrateLegacyClaudeConfigHome(options?: {
       return true
     }
 
+    ensureMigrationDirectorySync(legacyClaudeDir, openClaudeDir)
     if (legacyDirExists) {
-      copyMissingPathSync(legacyClaudeDir, openClaudeDir)
+      for (const entry of readdirSync(legacyClaudeDir)) {
+        if (!UNMIGRATED_LEGACY_DIRS.has(entry)) {
+          copyMissingPathSync(
+            join(legacyClaudeDir, entry),
+            join(openClaudeDir, entry),
+          )
+        }
+      }
     }
 
     for (const legacyFile of legacyGlobalConfigFiles) {
@@ -136,6 +156,7 @@ export function migrateLegacyClaudeConfigHome(options?: {
         join(homeDir, openClaudeFile),
       )
     }
+    writeFileSync(markerPath, '')
     return true
   } catch {
     return false
