@@ -1059,6 +1059,10 @@ export class QueryEngine {
 
       // Check if structured output retry limit exceeded (only on user messages)
       if (message.type === 'user' && jsonSchema) {
+        // Some models keep calling StructuredOutput after a valid answer; without this they hit the retry limit below.
+        if (structuredOutputFromTool !== undefined) {
+          break
+        }
         const currentCalls = countToolCalls(
           this.mutableMessages,
           SYNTHETIC_OUTPUT_TOOL_NAME,
